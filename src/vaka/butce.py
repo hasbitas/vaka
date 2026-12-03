@@ -1,11 +1,11 @@
-"""Sert maliyet sınırı; uçuştaki koşulara duyarlı, paralel süreçler arasında ortak defter.
+"""Koşu başlatma bütçesi; uçuştaki koşulara duyarlı, paralel süreçler arasında ortak defter.
 
 Kural: bir koşu yalnız  harcanan + uçuştaki rezervler + tahmin <= sınır  ise başlar. `tahmin`, gözlenen
 koşu maliyetlerinin ortalamasıdır; gözlem yoksa tohum (`tahmini_kosu_usd`). Kontrol ve rezerv tek kilit
 altında yapılır: iki süreç aynı boşluğu kapamaz.
 
-Maliyet bildirmeyen koşu (ajan son satırında `maliyet_usd` vermedi) tahmin kadar harcanmış sayılır: bütçe
-yine dolar, sınır koşu sayısı sınırı gibi çalışır.
+Maliyet bildirmeyen koşunun mevcut rezervi tahmini harcama olarak yazılır. Rezerv yoksa güncel tahmin
+kullanılır. Bildirilen gerçek maliyet, rezervi aşsa da olduğu gibi yazılır.
 
 Defter satırları: `S <kimlik> <rezerv>` başlangıç, `E <kimlik> <usd>` bildirilen harcama, `T <kimlik> <usd>`
 tahminle sayılan harcama (ortalamaya girmez); ikisi de koşuyu uçuştan çıkarır.
@@ -125,10 +125,11 @@ class Butce:
         return sonuc.get("id")
 
     def bitir(self, kimlik, usd):
-        """Koşu bitti: maliyeti yaz, rezervi bırak. usd None ise (bildirilmedi) tahmin kadar sayılır."""
+        """Koşu bitti: gerçek maliyeti ya da bildirilmediyse rezervi tahmini harcama olarak yaz."""
         def islem(h, u, g):
             if usd is None:
-                return [f"T {kimlik} {self._tahmin(g)!r}"]
+                rezerv = u[kimlik] if kimlik in u else self._tahmin(g)
+                return [f"T {kimlik} {rezerv!r}"]
             return [f"E {kimlik} {float(usd)!r}"]
         return self._kilitli(islem)[0]
 
