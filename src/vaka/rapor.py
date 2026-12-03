@@ -42,14 +42,19 @@ def ozet_oran(sonuc, kol):
     return g, k, a, (g / k if k else None)
 
 
-def kol_farki(sonuc):
+def kol_farki(sonuc, *, orneklem_goster=False):
     """Vaka başına baglam ve baglamsiz geçme oranları ve fark."""
     satirlar = []
     for vid in dict.fromkeys(s["id"] for s in sonuc):
-        oran = {s["kol"]: s["gecen"] / s["kosu"] for s in sonuc if s["id"] == vid and s["kosu"]}
-        if "baglam" in oran and "baglamsiz" in oran:
-            satirlar.append([vid, f"{oran['baglam']:.2f}", f"{oran['baglamsiz']:.2f}",
-                             f"{oran['baglam'] - oran['baglamsiz']:+.2f}"])
+        kollar = {s["kol"]: s for s in sonuc if s["id"] == vid and s["kosu"]}
+        if "baglam" in kollar and "baglamsiz" in kollar:
+            karsilastirilan = [kollar["baglam"], kollar["baglamsiz"]]
+            oranlar = [sonuc_kol["gecen"] / sonuc_kol["kosu"] for sonuc_kol in karsilastirilan]
+            hucreler = [f"{oran:.2f}" for oran in oranlar]
+            if orneklem_goster:
+                hucreler = [f"{hucre} ({sonuc_kol['gecen']}/{sonuc_kol['kosu']})"
+                            for hucre, sonuc_kol in zip(hucreler, karsilastirilan)]
+            satirlar.append([vid, *hucreler, f"{oranlar[0] - oranlar[1]:+.2f}"])
     return satirlar
 
 
@@ -74,7 +79,7 @@ def markdown(mod, sonuc, butce=None, gunluk=None):
     for kol in dict.fromkeys(s["kol"] for s in sonuc):
         g, k, a, o = ozet_oran(sonuc, kol)
         parca.append(f"- {kol or '-'}: {g}/{k} = {'-' if o is None else format(o, '.3f')} (bütçeden atlanan: {a})")
-    fark = kol_farki(sonuc)
+    fark = kol_farki(sonuc, orneklem_goster=True)
     if fark:
         parca += ["", "## Bağlamın katkısı", "", md_tablo(fark, FARK_BASLIK)]
     if butce:
