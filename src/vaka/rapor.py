@@ -8,7 +8,6 @@ import os
 import stat
 from string import punctuation
 
-
 _MD_KACIS = str.maketrans({karakter: "\\" + karakter for karakter in punctuation})
 
 

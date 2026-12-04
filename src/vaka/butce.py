@@ -61,7 +61,7 @@ def _birak(f, fd):
 def _tutar_dogrula(tutar, alan):
     hata = f"{alan} sonlu ve negatif olmayan bir sayı olmalı"
     if isinstance(tutar, bool):
-        raise ValueError(hata)
+        raise ValueError(hata)  # noqa: TRY004  # geçersiz tutar sözleşmesi ValueError
     try:
         deger = float(tutar)
     except (TypeError, ValueError, OverflowError) as exc:
