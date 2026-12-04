@@ -37,6 +37,28 @@ def test_dogrula_gecersiz_vaka_cikis_1(tmp_path, capsys):
     assert "GEÇERSİZ" in capsys.readouterr().out
 
 
+def test_dogrula_kimlik_hatalari_raporlari_yeniler(tmp_path):
+    dizin = _vaka_dizini(tmp_path, id="ABC")
+    ilk = dizin / "ilk.json"
+    ikinci = dizin / "ikinci.json"
+    for yol in (ilk, ikinci):
+        yol.write_text(json.dumps(mini_vaka()), encoding="utf-8")
+    veri = tmp_path / "rapor.json"
+    markdown = tmp_path / "rapor.md"
+    for rapor in (veri, markdown):
+        rapor.write_text("eski rapor", encoding="utf-8")
+
+    assert main(["dogrula", "--vakalar", str(dizin), "--json", str(veri), "--md", str(markdown)]) == 1
+    sonuclar = json.loads(veri.read_text(encoding="utf-8"))["sonuc"]
+    assert [sonuc["id"] for sonuc in sonuclar] == ["ABC", "mini-01", "mini-01"]
+    md = markdown.read_text(encoding="utf-8")
+    for sonuc in sonuclar:
+        assert not sonuc["gecerli"] and not sonuc["senaryolar"]
+        assert sonuc["sorunlar"][0] in md
+    assert all(str(yol) in md for yol in (dizin / "ABC.json", ilk, ikinci))
+    assert "2–80" in md and "a-z" in md and "0-9" in md and "tire" in md
+
+
 def test_vaka_yoksa_cikis_1(tmp_path):
     assert main(["dogrula", "--vakalar", str(tmp_path)]) == 1
 

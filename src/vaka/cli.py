@@ -30,7 +30,7 @@ from pathlib import Path
 from vaka import __version__, hakem
 from vaka.ajan import KOLLAR, ajan_kos, kollar
 from vaka.ayar import ENV_AD, ajan_ayari
-from vaka.bicim import ID_DESENI, baglam_metni, iskelet, vaka_yukle
+from vaka.bicim import ID_DESENI, ID_KURALI, baglam_metni, iskelet, vaka_yukle
 from vaka.butce import Butce
 from vaka.dogrula import vaka_dogrula
 from vaka.gunluk import (
@@ -142,20 +142,26 @@ def parser():
     return ap
 
 
-def _yukle(a, varsayilan_suite):
+def _yukle(a, varsayilan_suite, *, kimlik_hatalari=None):
     try:
-        return vaka_yukle(a.vakalar, set(a.vaka) if a.vaka else None, a.suite or varsayilan_suite)
+        return vaka_yukle(a.vakalar, set(a.vaka) if a.vaka else None, a.suite or varsayilan_suite,
+                          kimlik_hatalari=kimlik_hatalari)
     except ValueError as exc:
         _yaz(f"hata: {exc}", sys.stderr)
         return None
 
 
 def dogrula_komutu(a):
-    vakalar = _yukle(a, "hepsi")
-    if not vakalar:
+    kimlik_hatalari = {}
+    vakalar = _yukle(a, "hepsi", kimlik_hatalari=kimlik_hatalari)
+    if vakalar is None or (not vakalar and not kimlik_hatalari):
         _yaz("vaka bulunamadı" if vakalar is not None else "vakalar okunamadı", sys.stderr)
         return 1
     sonuc = [vaka_dogrula(v) for v in vakalar]
+    for yol, (vaka, hata) in kimlik_hatalari.items():
+        kimlik = vaka.get("id")
+        sonuc.append({"id": kimlik if isinstance(kimlik, str) and kimlik else yol, "suite": vaka["suite"],
+                      "gecerli": False, "sorunlar": [hata], "senaryolar": []})
     _yaz(tablo(dogrulama_satirlari(sonuc), DOGRULAMA_BASLIK))
     for s in sonuc:
         for p in s["sorunlar"]:
@@ -279,7 +285,7 @@ def _kos(a, ayar, vakalar, ek, butce, gunluk=None):
 
 def yeni_komutu(a):
     if not ID_DESENI.fullmatch(a.id):
-        _yaz("id küçük harf, rakam ve tire olmalı", sys.stderr)
+        _yaz(ID_KURALI, sys.stderr)
         return 2
     dizin = a.vakalar / "regresyon" if a.suite == "regresyon" else a.vakalar
     yol = dizin / f"{a.id}.json"
