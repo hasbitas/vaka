@@ -46,10 +46,11 @@ def vaka_yukle(dizin, secim=None, suite="hepsi"):
     for p in sorted(Path(dizin).rglob("*.json")):
         v = vaka_oku(p)
         vid = v.get("id")
-        if isinstance(vid, str) and vid:
-            if vid in kimlik_yollari:
-                raise ValueError(f"Yinelenen vaka kimliği {vid!r}: {kimlik_yollari[vid]} ve {p}")
-            kimlik_yollari[vid] = p
+        if not isinstance(vid, str) or not ID_DESENI.fullmatch(vid):
+            raise ValueError(f"{p}: geçersiz vaka id {vid!r}; id küçük harf, rakam ve tire olmalı")
+        if vid in kimlik_yollari:
+            raise ValueError(f"Yinelenen vaka kimliği {vid!r}: {kimlik_yollari[vid]} ve {p}")
+        kimlik_yollari[vid] = p
         if secim and vid not in secim:
             continue
         if suite != "hepsi" and v["suite"] != suite:

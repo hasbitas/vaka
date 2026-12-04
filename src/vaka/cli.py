@@ -286,6 +286,14 @@ def yeni_komutu(a):
     if yol.exists():
         _yaz(f"zaten var: {yol}", sys.stderr)
         return 1
+    try:
+        eslesen = vaka_yukle(a.vakalar, secim={a.id})
+    except ValueError as exc:
+        _yaz(f"hata: {exc}", sys.stderr)
+        return 1
+    if eslesen:
+        _yaz(f"vaka kimliği zaten var: {a.id!r}: {eslesen[0]['_dosya']}", sys.stderr)
+        return 1
     dizin.mkdir(parents=True, exist_ok=True)
     yol.write_text(json.dumps(iskelet(a.id, a.suite), ensure_ascii=False, indent=2) + "\n",
                    encoding="utf-8", newline="\n")

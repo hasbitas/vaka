@@ -54,6 +54,18 @@ def test_yeni_iskelet_doldurulana_kadar_gecersiz(tmp_path, capsys):
     assert "eksik alan" in capsys.readouterr().err
 
 
+def test_yeni_farkli_suitte_ayni_kimligi_yazmaz(tmp_path, capsys):
+    mevcut = tmp_path / "baska-ad.json"
+    icerik = json.dumps(mini_vaka(id="var-olan"))
+    mevcut.write_text(icerik, encoding="utf-8")
+
+    assert main(["yeni", "var-olan", "--vakalar", str(tmp_path), "--suite", "regresyon"]) == 1
+    hata = capsys.readouterr().err
+    assert "var-olan" in hata and str(mevcut) in hata
+    assert not (tmp_path / "regresyon").exists()
+    assert mevcut.read_text(encoding="utf-8") == icerik
+
+
 def test_liste(capsys):
     assert main(["liste", "--vakalar", str(ORNEK)]) == 0
     cikti = capsys.readouterr().out
