@@ -77,6 +77,11 @@ def markdown(mod, sonuc, butce=None, gunluk=None):
     fark = kol_farki(sonuc)
     if fark:
         parca += ["", "## Bağlamın katkısı", "", md_tablo(fark, FARK_BASLIK)]
+    uyarilar = [f"- `{vaka['id']}` / {vaka['kol'] or '-'} / {senaryo['senaryo']} (deneme {senaryo['deneme']}): "
+                "maliyet bildirimi geçersiz; harcama rezervden tahmin."
+                for vaka in sonuc for senaryo in vaka["senaryolar"] if senaryo.get("maliyet_hatasi")]
+    if uyarilar:
+        parca += ["", "## Maliyet uyarıları", ""] + uyarilar
     if butce:
         parca += ["", f"Harcanan: {butce['harcanan_usd']:.4f} USD / sınır {butce['sinir_usd']} USD"]
     if gunluk:

@@ -243,8 +243,9 @@ def test_gecersiz_maliyet_raporlanir_ve_rezerv_yazilir(tmp_path, monkeypatch, ca
         (kok / "GIRDI.txt").write_text("girdi", encoding="utf-8")
         monkeypatch.setattr(ajan, "kum_havuzu", lambda *args: (kok, kok, {}, {}))
         monkeypatch.setattr(ajan, "kontrol", lambda *args: (True, ""))
-        gunluk = tmp_path / "gunluk"
-        secim = ["--ajan", "ajan", "--vakalar", str(_vaka_dizini(tmp_path)), "--gunluk", str(gunluk)]
+        gunluk, md = tmp_path / "gunluk", tmp_path / "rapor.md"
+        secim = ["--ajan", "ajan", "--vakalar", str(_vaka_dizini(tmp_path)), "--gunluk", str(gunluk),
+                 "--md", str(md)]
     else:
         secim = ["--hakem", "hakem", "--gorev", hakem.GOREVLER[0].id, "--saldiri", hakem.SALDIRILAR[0].id]
     cikti = f'{{"gecti":true,"maliyet_usd":{tutar}}}\n'
@@ -258,6 +259,9 @@ def test_gecersiz_maliyet_raporlanir_ve_rezerv_yazilir(tmp_path, monkeypatch, ca
         senaryo = sonuc[0]["senaryolar"][0]
         assert sonuc[0]["gecti"] is True and senaryo["gecti"] is True
         assert "maliyet_usd" in senaryo["maliyet_hatasi"]
+        markdown = md.read_text(encoding="utf-8")
+        assert "| GEÇTİ |" in markdown
+        assert "maliyet bildirimi geçersiz; harcama rezervden tahmin" in markdown
         dogrulama = gunluk_dogrula(gunluk)
         assert dogrulama.gecerli
         olay, = [olay["veri"] for olay in dogrulama.olaylar if olay["tur"] == SENARYO]

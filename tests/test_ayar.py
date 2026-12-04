@@ -67,8 +67,9 @@ def test_ortam_izin(tmp_path):
             ayikla({"ajan": {"ortam_izin": kotu}})
 
 
-@pytest.mark.parametrize("tahmin", ["nan", "inf", "-inf"])
-def test_sonlu_olmayan_toml_tahmini_ayar_hatasidir(tmp_path, capsys, tahmin):
+@pytest.mark.parametrize("tahmin", ["nan", "inf", "-inf", "9" * 400, "-" + "9" * 400],
+                         ids=["nan", "inf", "eksi_inf", "buyuk_pozitif", "buyuk_negatif"])
+def test_gecersiz_toml_tahmini_ayar_hatasidir(tmp_path, capsys, tahmin):
     from vaka.cli import main
 
     ayar = tmp_path / "ayar.toml"

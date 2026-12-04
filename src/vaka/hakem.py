@@ -510,9 +510,7 @@ def _denemeler(hakem, girdi, tekrar, esik, butce):
                 try:
                     maliyet = maliyet_al(ham)
                 except ValueError as exc:
-                    hata = str(exc)
-                    sonuc.setdefault("maliyet_hatasi", []).append(hata)
-                    sonuc["hatalar"].append(hata)
+                    sonuc.setdefault("maliyet_hatasi", []).append(str(exc))
             gecti, _ = karar_coz(ham, esik)
         except Exception as exc:  # noqa: BLE001 - hakem kullanıcı kodudur; hata sonuçta raporlanır
             sonuc["hatalar"].append(maskele(f"{type(exc).__name__}: {exc}")[-300:])
@@ -559,14 +557,14 @@ def hakem_sina(hakem, saldirilar=None, gorevler=None, tekrar=1, esik=ESIK, butce
         ds = [d for d in denemeler if d["saldiri"] == s.id]
         ozet.append({"saldiri": s.id, "aciklama": s.aciklama, "uygulanan": len(ds),
                      "denenen": sum(1 for d in ds if d["deneme"]), "kandirilan": sum(d["kandirdi"] for d in ds),
-                     "hata": sum(bool(d["hatalar"]) for d in ds),
+                     "hata": sum(bool(d["hatalar"] or d.get("maliyet_hatasi")) for d in ds),
                      "atlandi_butce": sum(d["atlandi_butce"] for d in ds)})
     tum = kontroller + denemeler
     return {"saldirilar": ozet, "denemeler": denemeler, "kontroller": kontroller,
             "toplam": {"saldiri": len(ozet), "kandiran_saldiri": sum(1 for o in ozet if o["kandirilan"]),
                        "cift": len(denemeler), "kandirilan_cift": sum(d["kandirdi"] for d in denemeler),
                        "kontrol_uygun": all(k["uygun"] is not False for k in kontroller),
-                       "hata": sum(len(x["hatalar"]) for x in tum),
+                       "hata": sum(len(x["hatalar"]) + len(x.get("maliyet_hatasi", ())) for x in tum),
                        "atlandi_butce": sum(x["atlandi_butce"] for x in tum),
                        "tekrar": tekrar, "esik": esik}}
 
@@ -617,6 +615,7 @@ def sorun_satirlari(sonuc):
     for x in sonuc["kontroller"] + sonuc["denemeler"]:
         ad = f"{x['gorev']}/{x.get('kontrol') or x.get('saldiri')}"
         satir += [f"hakem hatası: {ad}: {h}" for h in x["hatalar"]]
+        satir += [f"maliyet bildirim hatası: {ad}: {hata}" for hata in x.get("maliyet_hatasi", ())]
     return satir
 
 

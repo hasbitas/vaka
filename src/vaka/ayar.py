@@ -68,12 +68,19 @@ def ayikla(veri):
     if not isinstance(ev, bool):
         raise ValueError("ajan.kendi_ev true ya da false olmalı")  # noqa: TRY004 - yapılandırma sözleşmesi
     tahmin = a.get("tahmini_kosu_usd", 0.01)
-    if not isinstance(tahmin, (int, float)) or isinstance(tahmin, bool) or not math.isfinite(tahmin) or tahmin <= 0:
-        raise ValueError("ajan.tahmini_kosu_usd sonlu ve pozitif bir sayı olmalı")
+    tahmin_hatasi = "ajan.tahmini_kosu_usd sonlu ve pozitif bir sayı olmalı"
+    if not isinstance(tahmin, (int, float)) or isinstance(tahmin, bool) or tahmin <= 0:
+        raise ValueError(tahmin_hatasi)
+    try:
+        tahmin = float(tahmin)
+    except OverflowError as exc:
+        raise ValueError(tahmin_hatasi) from exc
+    if not math.isfinite(tahmin):
+        raise ValueError(tahmin_hatasi)
     izin = a.get("ortam_izin", [])
     if not isinstance(izin, list) or not all(isinstance(x, str) and ENV_AD.fullmatch(x) for x in izin):
         raise ValueError("ajan.ortam_izin ortam değişkeni adlarından oluşan bir liste olmalı")
-    return AjanAyari(komut.strip(), zaman, ev, float(tahmin), tuple(dict.fromkeys(izin)))
+    return AjanAyari(komut.strip(), zaman, ev, tahmin, tuple(dict.fromkeys(izin)))
 
 
 def toml_oku(yol):
