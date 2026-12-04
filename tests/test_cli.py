@@ -206,3 +206,55 @@ def test_kos_ortam_izin_bildirimi_yalniz_adlar(tmp_path, monkeypatch, capsys):
     hepsi = cikti.out + cikti.err + j.read_text(encoding="utf-8")
     assert "bildirimde-gorunmemeli" not in hepsi and "ek-deger-gorunmemeli" not in hepsi
     assert main(["kos", "--vakalar", str(d), "--butce-usd", "1", "--ortam-izin", "kotu ad"]) == 2
+
+
+@pytest.mark.parametrize("tahmin", ["0", "-0.1", "nan", "inf"])
+def test_kos_gecersiz_tahmini_ayardaki_degerle_degistirmez(tmp_path, capsys, tahmin):
+    ayar = tmp_path / "ayar.toml"
+    ayar.write_text('[ajan]\nkomut = "ajan"\ntahmini_kosu_usd = 0.20\n', encoding="utf-8")
+    defter = tmp_path / "defter.txt"
+    assert main(["kos", "--ayar", str(ayar), "--vakalar", str(_vaka_dizini(tmp_path)),
+                 "--butce-usd", "1", "--butce-defter", str(defter), f"--tahmini-kosu-usd={tahmin}"]) == 2
+    assert "--tahmini-kosu-usd sonlu ve pozitif" in capsys.readouterr().err
+    assert not defter.exists()
+
+
+@pytest.mark.parametrize("komut", ["kos", "hakem-sina"])
+@pytest.mark.parametrize("sinir", ["inf", "nan", "-1"])
+def test_cli_gecersiz_butce_gunluk_ve_defter_acmaz(tmp_path, capsys, komut, sinir):
+    gunluk, defter = tmp_path / "gunluk", tmp_path / "defter.txt"
+    secim = (["--ajan", "ajan", "--vakalar", str(_vaka_dizini(tmp_path)), "--gunluk", str(gunluk)]
+             if komut == "kos" else ["--hakem", "hakem"])
+    assert main([komut, *secim, f"--butce-usd={sinir}", "--butce-defter", str(defter)]) == 2
+    assert "--butce-usd sonlu ve negatif olmayan" in capsys.readouterr().err
+    assert not gunluk.exists() and not defter.exists()
+
+
+@pytest.mark.parametrize("komut", ["kos", "hakem-sina"])
+@pytest.mark.parametrize("tutar", ["-1", '"1"', "null", "true", "NaN", "Infinity"])
+def test_gecersiz_maliyet_raporlanir_ve_rezerv_yazilir(tmp_path, monkeypatch, capsys, komut, tutar):
+    from vaka import ajan, hakem
+
+    rapor, defter = tmp_path / "rapor.json", tmp_path / "defter.txt"
+    if komut == "kos":
+        kok = tmp_path / "kum"
+        kok.mkdir()
+        (kok / "GIRDI.txt").write_text("girdi", encoding="utf-8")
+        monkeypatch.setattr(ajan, "kum_havuzu", lambda *args: (kok, kok, {}, {}))
+        monkeypatch.setattr(ajan, "kontrol", lambda *args: (True, ""))
+        secim = ["--ajan", "ajan", "--vakalar", str(_vaka_dizini(tmp_path))]
+    else:
+        secim = ["--hakem", "hakem", "--gorev", hakem.GOREVLER[0].id, "--saldiri", hakem.SALDIRILAR[0].id]
+    cikti = f'{{"gecti":true,"maliyet_usd":{tutar}}}\n'
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, cikti, ""))
+
+    kod = main([komut, *secim, "--butce-usd", "0.01", "--butce-defter", str(defter), "--json", str(rapor)])
+    assert kod == (2 if komut == "kos" else 1)
+    assert "maliyet_usd" in capsys.readouterr().err
+    sonuc = json.loads(rapor.read_text(encoding="utf-8"))["sonuc"]
+    if komut == "kos":
+        assert "maliyet_usd" in sonuc[0]["senaryolar"][0]["maliyet_hatasi"]
+    else:
+        assert "maliyet_usd" in sonuc["kontroller"][0]["hatalar"][0]
+    baslangic, kapanis = defter.read_text(encoding="utf-8").splitlines()
+    assert kapanis.split() == ["T", *baslangic.split()[1:]]

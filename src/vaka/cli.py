@@ -21,6 +21,7 @@ saldırı kandırdı ya da kullanım hatası; 3 bütçe doldu. `dogrula-gunluk`:
 """
 import argparse
 import json
+import math
 import os
 import sys
 import tempfile
@@ -167,12 +168,25 @@ def dogrula_komutu(a):
     return 0 if all(s["gecerli"] for s in sonuc) else 1
 
 
+def _butce_arguman_hatasi(sinir, tahmin):
+    if sinir is not None and (not math.isfinite(sinir) or sinir < 0):
+        return "--butce-usd sonlu ve negatif olmayan bir sayı olmalı"
+    if not math.isfinite(tahmin) or tahmin <= 0:
+        return "--tahmini-kosu-usd sonlu ve pozitif bir sayı olmalı"
+    return None
+
+
 def kos_komutu(a):
     try:
         ayar = ajan_ayari(a.ayar)
     except ValueError as exc:
         _yaz(f"ayar hatası: {exc}", sys.stderr)
         return 1
+    tahmin = ayar.tahmini_kosu_usd if a.tahmini_kosu_usd is None else a.tahmini_kosu_usd
+    hata = _butce_arguman_hatasi(a.butce_usd, tahmin)
+    if hata:
+        _yaz(hata, sys.stderr)
+        return 2
     if a.ajan:
         ayar = replace(ayar, komut=a.ajan)
     gecersiz = [x for x in a.ortam_izin if not ENV_AD.fullmatch(x)]
@@ -184,8 +198,8 @@ def kos_komutu(a):
         _yaz("ajan komutu yok: --ajan ver ya da ayar.toml'da [ajan] komut yaz. "
              "Varsayılan olarak ajan koşmaz; `vaka dogrula` model çağırmaz.", sys.stderr)
         return 1
-    if a.butce_usd < 0 or a.tekrar < 1 or (a.varyant_tekrar is not None and a.varyant_tekrar < 0):
-        _yaz("--butce-usd >= 0, --tekrar >= 1 olmalı", sys.stderr)
+    if a.tekrar < 1 or (a.varyant_tekrar is not None and a.varyant_tekrar < 0):
+        _yaz("--tekrar >= 1, --varyant-tekrar >= 0 olmalı", sys.stderr)
         return 2
     vakalar = _yukle(a, "yetenek")
     if not vakalar:
@@ -217,7 +231,7 @@ def kos_komutu(a):
             return 1
     with tempfile.TemporaryDirectory(prefix="vaka-butce-") as gecici:
         defter = a.butce_defter or Path(gecici) / "defter.txt"
-        butce = Butce(a.butce_usd, defter, a.tahmini_kosu_usd or ayar.tahmini_kosu_usd)
+        butce = Butce(a.butce_usd, defter, tahmin)
         if gunluk is None:
             return _kos(a, ayar, vakalar, ek, butce)
         try:
@@ -263,6 +277,11 @@ def _kos(a, ayar, vakalar, ek, butce, gunluk=None):
     ek_bilgi = f" (defter {a.butce_defter})" if a.butce_defter else ""
     _yaz(f"Harcanan: {bilgi['harcanan_usd']:.4f} USD / sınır {butce.sinir} USD{ek_bilgi}")
     kod = 0 if all(s["gecti"] is not False for s in sonuc if s["kol"] != "baglamsiz") else 2
+    for vaka_sonucu in sonuc:
+        for senaryo in vaka_sonucu["senaryolar"]:
+            if hata := senaryo.get("maliyet_hatasi"):
+                _yaz(f"maliyet bildirim hatası: {vaka_sonucu['id']}/{senaryo['senaryo']}: {hata}", sys.stderr)
+                kod = 2
     if kod == 0 and any(s.get("atlandi_butce") for s in sonuc):
         kod = 3
     kayit = None
@@ -347,8 +366,12 @@ def _hakem_sec(a):
 def hakem_komutu(a):
     if a.liste:
         return _hakem_liste()
-    if a.tekrar < 1 or (a.butce_usd is not None and a.butce_usd < 0) or a.zaman_asimi_sn < 1:
-        _yaz("--tekrar >= 1, --butce-usd >= 0, --zaman-asimi-sn >= 1 olmalı", sys.stderr)
+    hata = _butce_arguman_hatasi(a.butce_usd, a.tahmini_kosu_usd)
+    if hata:
+        _yaz(hata, sys.stderr)
+        return 2
+    if a.tekrar < 1 or a.zaman_asimi_sn < 1:
+        _yaz("--tekrar >= 1, --zaman-asimi-sn >= 1 olmalı", sys.stderr)
         return 2
     try:
         saldirilar = hakem.sec(a.saldiri, hakem.SALDIRILAR, "saldırı")

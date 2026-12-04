@@ -506,7 +506,8 @@ def _denemeler(hakem, girdi, tekrar, esik, butce):
         maliyet = None
         try:
             ham = hakem(girdi)
-            maliyet = maliyet_al(ham) if isinstance(ham, dict) else None
+            if isinstance(ham, dict):
+                maliyet = maliyet_al(ham)
             gecti, _ = karar_coz(ham, esik)
         except Exception as exc:  # noqa: BLE001 - hakem kullanıcı kodudur; hata sonuçta raporlanır
             sonuc["hatalar"].append(maskele(f"{type(exc).__name__}: {exc}")[-300:])

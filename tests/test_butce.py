@@ -153,11 +153,23 @@ def test_yinelenen_baslangic_ve_kapanis(tmp_path):
     assert butce.bitir("ayni", None) == pytest.approx(0.10)
     onceki = defter.read_bytes()
     diger = Butce(1, defter)
-    assert diger.bitir("ayni", 0.20) == pytest.approx(0.10)
+    with pytest.raises(ValueError, match="çelişiyor"):
+        diger.bitir("ayni", 0.10)
     assert diger.bitir("ayni", None) == pytest.approx(0.10)
-    assert diger.iptal("ayni") == pytest.approx(0.10)
+    with pytest.raises(ValueError, match="çelişiyor"):
+        diger.iptal("ayni")
     assert defter.read_bytes() == onceki
     assert diger.bitir("yeni", None) == pytest.approx(0.11)
+
+    assert diger.bitir("gercek", 0.20) == pytest.approx(0.31)
+    onceki = defter.read_bytes()
+    assert diger.bitir("gercek", 0.20) == pytest.approx(0.31)
+    assert diger.bitir("ayni", None) == pytest.approx(0.31)
+    with pytest.raises(ValueError, match="çelişiyor"):
+        diger.bitir("gercek", 0.30)
+    with pytest.raises(ValueError, match="harcama"):
+        diger.bitir("gercek", float("nan"))
+    assert defter.read_bytes() == onceki
 
 
 def test_satir_sonu_eksik_deftere_ayirici_eklenir(tmp_path):
@@ -181,3 +193,44 @@ def test_sifir_baslangic_tahmini_reddedilir(tmp_path):
     butce = Butce(1, defter)
     assert butce.bitir(butce.baslat(), 0.0) == 0.0
     assert butce.ucustaki() == 0
+
+
+def test_tahmini_kapanis_acik_rezerve_esit_olmali(tmp_path):
+    defter = tmp_path / "d.txt"
+    defter.write_bytes(b"S acik 0.10\nT acik 0\n")
+    butce = Butce(1, defter)
+    with pytest.raises(ValueError, match="satır 2: T tutarı açık rezervle eşleşmiyor"):
+        butce.harcanan()
+    defter.write_bytes(b"S acik 0.10\nE acik 0\n")
+    assert butce.harcanan() == 0.0
+    assert butce.ucustaki() == 0
+
+
+@pytest.mark.parametrize("son_tur", ["E", "T"])
+def test_defterde_ikinci_kapanis_reddedilir(tmp_path, son_tur):
+    defter = tmp_path / "d.txt"
+    defter.write_bytes(f"S acik 0.10\nE acik 0.10\n{son_tur} acik 0.10\n".encode())
+    with pytest.raises(ValueError, match="satır 3: yinelenen kapanış"):
+        Butce(1, defter).harcanan()
+
+
+def test_sifir_butce_kucuk_pozitif_rezervi_reddeder(tmp_path):
+    defter = tmp_path / "d.txt"
+    assert Butce(0, defter, tahmini_kosu_usd=1e-13).baslat() is None
+    assert defter.read_bytes() == b""
+
+
+def test_kapanis_kimligi_ve_bool_tutar_reddedilir(tmp_path):
+    defter = tmp_path / "d.txt"
+    onceki = b"S acik 0.10\n"
+    defter.write_bytes(onceki)
+    butce = Butce(1, defter)
+    for kimlik in (None, 123, "", "a b", "a\n", "a\x00", "a\u200b"):
+        with pytest.raises(ValueError, match="kimliği"):
+            butce.bitir(kimlik, 0.0)
+        with pytest.raises(ValueError, match="kimliği"):
+            butce.iptal(kimlik)
+    for tutar in (True, False):
+        with pytest.raises(ValueError, match="harcama"):
+            butce.bitir("acik", tutar)
+    assert defter.read_bytes() == onceki

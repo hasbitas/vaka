@@ -15,6 +15,7 @@ import math
 import os
 import secrets
 import time
+import unicodedata
 from pathlib import Path
 
 try:
@@ -59,6 +60,8 @@ def _birak(f, fd):
 
 def _tutar_dogrula(tutar, alan):
     hata = f"{alan} sonlu ve negatif olmayan bir sayı olmalı"
+    if isinstance(tutar, bool):
+        raise ValueError(hata)
     try:
         deger = float(tutar)
     except (TypeError, ValueError, OverflowError) as exc:
@@ -66,6 +69,13 @@ def _tutar_dogrula(tutar, alan):
     if not math.isfinite(deger) or deger < 0:
         raise ValueError(hata)
     return deger
+
+
+def _kimlik_dogrula(kimlik, konum):
+    if not isinstance(kimlik, str) or not kimlik or any(
+        harf.isspace() or unicodedata.category(harf) in {"Cc", "Cf", "Cs"} for harf in kimlik
+    ):
+        raise ValueError(f"{konum}: koşu kimliği boş olmayan, boşluk ve kontrol karakteri içermeyen bir dize olmalı")
 
 
 class Butce:
@@ -78,7 +88,7 @@ class Butce:
 
     @staticmethod
     def _coz(icerik):
-        harcanan, ucus, gozlem, kapanan = 0.0, {}, [], set()
+        harcanan, ucus, gozlem, kapanan = 0.0, {}, [], {}
         for satir_no, satir in enumerate(icerik.removeprefix("\ufeff").splitlines(), start=1):
             alanlar = satir.split()
             if not alanlar:
@@ -89,15 +99,20 @@ class Butce:
             if len(alanlar) != 3:
                 raise ValueError(f"{konum}: {alanlar[0]} kaydı tam üç alan içermeli")
             tur, kimlik, tutar = alanlar
+            _kimlik_dogrula(kimlik, konum)
             if tur == "S":
                 if kimlik in ucus or kimlik in kapanan:
                     raise ValueError(f"{konum}: yinelenen S kaydı {kimlik!r}")
                 ucus[kimlik] = _tutar_dogrula(tutar, f"{konum}: rezerv")
             else:
+                if kimlik in kapanan:
+                    raise ValueError(f"{konum}: yinelenen kapanış {kimlik!r}")
                 usd = _tutar_dogrula(tutar, f"{konum}: {tur} kaydındaki harcama")
+                if tur == "T" and kimlik in ucus and usd != ucus[kimlik]:
+                    raise ValueError(f"{konum}: T tutarı açık rezervle eşleşmiyor ({kimlik!r})")
                 harcanan += usd
                 ucus.pop(kimlik, None)
-                kapanan.add(kimlik)
+                kapanan[kimlik] = (tur, usd)
                 if tur == "E" and usd > 0:
                     gozlem.append(usd)
         return harcanan, ucus, gozlem, kapanan
@@ -141,7 +156,7 @@ class Butce:
 
         def islem(harcanan, ucus, gozlem, kapanan):
             rezerv = _tutar_dogrula(self._tahmin(gozlem), "Koşu başlangıcı: rezerv")
-            if harcanan + sum(ucus.values()) + rezerv > self.sinir + 1e-12:
+            if self.sinir == 0 or harcanan + sum(ucus.values()) + rezerv > self.sinir + 1e-12:
                 return None
             if kimlik in ucus or kimlik in kapanan:
                 raise ValueError(f"Koşu başlangıcı: yinelenen kimlik {kimlik!r}")
@@ -152,20 +167,22 @@ class Butce:
         return sonuc.get("id")
 
     def bitir(self, kimlik, usd):
-        """Bildirilen ya da tahmini harcamayı yaz; kapanmışsa mevcut toplamı döndür."""
-        kimlik = str(kimlik)
-        if not kimlik or kimlik.split() != [kimlik]:
-            raise ValueError("Koşu kimliği boşluk içermeyen tek bir alan olmalı")
+        """Gerçek harcamayı yaz; None bildirilmemiş maliyet demektir. Aynı kapanış yeniden yazılmaz."""
+        _kimlik_dogrula(kimlik, "Koşu kapanışı")
+        tur = "T" if usd is None else "E"
+        bildirilen = None if usd is None else _tutar_dogrula(usd, "Koşu kapanışı: harcama")
 
         def islem(_harcanan, ucus, gozlem, kapanan):
             if kimlik in kapanan:
-                return None
-            if usd is None:
-                tur = "T"
+                onceki_tur, onceki_tutar = kapanan[kimlik]
+                if tur == onceki_tur and (tur == "T" or bildirilen == onceki_tutar):
+                    return None
+                raise ValueError(f"Koşu kapanışı: önceki kayıtla çelişiyor ({kimlik!r})")
+            if tur == "T":
                 tutar = ucus[kimlik] if kimlik in ucus else self._tahmin(gozlem)
+                tutar = _tutar_dogrula(tutar, "Koşu kapanışı: harcama")
             else:
-                tur, tutar = "E", usd
-            tutar = _tutar_dogrula(tutar, "Koşu kapanışı: harcama")
+                tutar = bildirilen
             return [f"{tur} {kimlik} {tutar!r}"]
         return self._kilitli(islem)[0]
 
