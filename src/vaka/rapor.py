@@ -6,6 +6,10 @@ maskelenmiş de olsa ajan ve kontrol çıktısı bulunur.
 import json
 import os
 import stat
+from string import punctuation
+
+
+_MD_KACIS = str.maketrans({karakter: "\\" + karakter for karakter in punctuation})
 
 
 def tablo(satirlar, basliklar):
@@ -82,9 +86,19 @@ def markdown(mod, sonuc, butce=None, gunluk=None):
     fark = kol_farki(sonuc, orneklem_goster=True)
     if fark:
         parca += ["", "## Bağlamın katkısı", "", md_tablo(fark, FARK_BASLIK)]
-    uyarilar = [f"- `{vaka['id']}` / {vaka['kol'] or '-'} / {senaryo['senaryo']} (deneme {senaryo['deneme']}): "
-                "maliyet bildirimi geçersiz; harcama rezervden tahmin."
-                for vaka in sonuc for senaryo in vaka["senaryolar"] if senaryo.get("maliyet_hatasi")]
+    uyarilar = []
+    for vaka in sonuc:
+        senaryolar = vaka.get("senaryolar")
+        if not isinstance(senaryolar, list):
+            continue
+        for senaryo in senaryolar:
+            if not isinstance(senaryo, dict) or not senaryo.get("maliyet_hatasi"):
+                continue
+            ad = " ".join(senaryo["senaryo"].splitlines()).translate(_MD_KACIS)
+            uyari = "maliyet bildirimi geçersiz"
+            if butce is not None and senaryo.get("maliyet_usd") is None and not senaryo.get("atlandi_butce"):
+                uyari += "; harcama rezervden tahmin"
+            uyarilar.append(f"- `{vaka['id']}` / {vaka['kol'] or '-'} / {ad} (deneme {senaryo['deneme']}): {uyari}.")
     if uyarilar:
         parca += ["", "## Maliyet uyarıları", ""] + uyarilar
     if butce:
