@@ -57,16 +57,20 @@ def _birak(f, fd):
         os.close(fd)
 
 
-def _rezerv_dogrula(rezerv, konum):
-    if not math.isfinite(rezerv) or rezerv < 0:
-        raise ValueError(f"{konum}: rezerv sonlu ve negatif olmayan bir sayı olmalı")
+def _tutar_dogrula(tutar, alan):
+    hata = f"{alan} sonlu ve negatif olmayan bir sayı olmalı"
+    try:
+        deger = float(tutar)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError(hata) from exc
+    if not math.isfinite(deger) or deger < 0:
+        raise ValueError(hata)
+    return deger
 
 
 class Butce:
     def __init__(self, sinir, defter, tahmini_kosu_usd=0.01):
-        self.sinir = float(sinir)
-        if self.sinir < 0:
-            raise ValueError("bütçe sınırı negatif olamaz")
+        self.sinir = _tutar_dogrula(sinir, "Bütçe sınırı")
         self.tahmin0 = float(tahmini_kosu_usd)
         self.defter = Path(defter)
         self.defter.parent.mkdir(parents=True, exist_ok=True)
@@ -74,38 +78,46 @@ class Butce:
 
     @staticmethod
     def _coz(icerik):
-        harcanan, ucus, gozlem = 0.0, {}, []
-        for satir_no, satir in enumerate(icerik.splitlines(), start=1):
+        harcanan, ucus, gozlem, kapanan = 0.0, {}, [], set()
+        for satir_no, satir in enumerate(icerik.removeprefix("\ufeff").splitlines(), start=1):
             alanlar = satir.split()
-            if not alanlar or alanlar[0] not in ("S", "E", "T"):
+            if not alanlar:
                 continue
+            konum = f"Bütçe defteri, satır {satir_no}"
+            if alanlar[0] not in ("S", "E", "T"):
+                raise ValueError(f"{konum}: tanınmayan kayıt türü {alanlar[0]!r}")
             if len(alanlar) != 3:
-                raise ValueError(f"Bütçe defteri, satır {satir_no}: {alanlar[0]} kaydı tam üç alan içermeli")
+                raise ValueError(f"{konum}: {alanlar[0]} kaydı tam üç alan içermeli")
             tur, kimlik, tutar = alanlar
             if tur == "S":
-                rezerv = float(tutar)
-                _rezerv_dogrula(rezerv, f"Bütçe defteri, satır {satir_no}")
-                ucus[kimlik] = rezerv
+                if kimlik in ucus or kimlik in kapanan:
+                    raise ValueError(f"{konum}: yinelenen S kaydı {kimlik!r}")
+                ucus[kimlik] = _tutar_dogrula(tutar, f"{konum}: rezerv")
             else:
-                usd = float(tutar)
+                usd = _tutar_dogrula(tutar, f"{konum}: {tur} kaydındaki harcama")
                 harcanan += usd
                 ucus.pop(kimlik, None)
+                kapanan.add(kimlik)
                 if tur == "E" and usd > 0:
                     gozlem.append(usd)
-        return harcanan, ucus, gozlem
+        return harcanan, ucus, gozlem, kapanan
 
     def _tahmin(self, gozlem):
+        if not math.isfinite(self.tahmin0) or self.tahmin0 <= 0:
+            raise ValueError("Başlangıç rezerv tahmini sonlu ve pozitif bir sayı olmalı")
         return sum(gozlem) / len(gozlem) if gozlem else self.tahmin0
 
-    def _kilitli(self, islem):
-        with open(self.defter, "a+", encoding="utf-8") as f:
+    def _kilitli(self, islem=None):
+        with open(self.defter, "a+", encoding="utf-8", newline="\n") as f:
             kilit = _kilitle(f)
             try:
                 f.seek(0)
-                durum = self._coz(f.read())
-                satirlar = islem(*durum)
+                icerik = f.read()
+                durum = self._coz(icerik)
+                satirlar = islem(*durum) if islem is not None else None
                 if satirlar:
-                    f.write("".join(x + "\n" for x in satirlar))
+                    ayirici = "\n" if icerik and not icerik.endswith("\n") else ""
+                    f.write(ayirici + "".join(satir + "\n" for satir in satirlar))
                     f.flush()
                     f.seek(0)
                     durum = self._coz(f.read())
@@ -114,24 +126,25 @@ class Butce:
                 _birak(f, kilit)
 
     def harcanan(self):
-        return self._kilitli(lambda h, u, g: None)[0]
+        return self._kilitli()[0]
 
     def ucustaki(self):
-        return len(self._kilitli(lambda h, u, g: None)[1])
+        return len(self._kilitli()[1])
 
     def tahmin(self):
-        return self._tahmin(self._kilitli(lambda h, u, g: None)[2])
+        return self._tahmin(self._kilitli()[2])
 
     def baslat(self):
         """Atomik kontrol + rezerv. Kimlik ya da sığmıyorsa None (koşu BAŞLATILMAZ)."""
         kimlik = secrets.token_hex(6)
         sonuc = {}
 
-        def islem(h, u, g):
-            rezerv = self._tahmin(g)
-            _rezerv_dogrula(rezerv, "Koşu başlangıcı")
-            if h + sum(u.values()) + rezerv > self.sinir + 1e-12:
+        def islem(harcanan, ucus, gozlem, kapanan):
+            rezerv = _tutar_dogrula(self._tahmin(gozlem), "Koşu başlangıcı: rezerv")
+            if harcanan + sum(ucus.values()) + rezerv > self.sinir + 1e-12:
                 return None
+            if kimlik in ucus or kimlik in kapanan:
+                raise ValueError(f"Koşu başlangıcı: yinelenen kimlik {kimlik!r}")
             sonuc["id"] = kimlik
             return [f"S {kimlik} {rezerv!r}"]
 
@@ -139,14 +152,23 @@ class Butce:
         return sonuc.get("id")
 
     def bitir(self, kimlik, usd):
-        """Koşu bitti: bildirilen maliyeti, yoksa tahmini harcamayı yaz."""
-        def islem(h, u, g):
+        """Bildirilen ya da tahmini harcamayı yaz; kapanmışsa mevcut toplamı döndür."""
+        kimlik = str(kimlik)
+        if not kimlik or kimlik.split() != [kimlik]:
+            raise ValueError("Koşu kimliği boşluk içermeyen tek bir alan olmalı")
+
+        def islem(_harcanan, ucus, gozlem, kapanan):
+            if kimlik in kapanan:
+                return None
             if usd is None:
-                rezerv = u[kimlik] if kimlik in u else self._tahmin(g)
-                return [f"T {kimlik} {rezerv!r}"]
-            return [f"E {kimlik} {float(usd)!r}"]
+                tur = "T"
+                tutar = ucus[kimlik] if kimlik in ucus else self._tahmin(gozlem)
+            else:
+                tur, tutar = "E", usd
+            tutar = _tutar_dogrula(tutar, "Koşu kapanışı: harcama")
+            return [f"{tur} {kimlik} {tutar!r}"]
         return self._kilitli(islem)[0]
 
     def iptal(self, kimlik):
         """Koşu hiç başlamadı (ör. kurulum hatası): rezervi bırak, harcama yok."""
-        return self._kilitli(lambda h, u, g: [f"E {kimlik} 0.0"])[0]
+        return self.bitir(kimlik, 0.0)

@@ -98,3 +98,86 @@ def test_paralel_surecler_siniri_asmaz(tmp_path):
     toplam = sum(int(p.communicate()[0].strip()) for p in ps)
     assert toplam == 10
     assert Butce(0.1, defter).harcanan() == pytest.approx(0.1)
+
+
+@pytest.mark.parametrize("tutar", ["nan", "inf", "-inf", "-0.01", "gecersiz"])
+def test_gecersiz_kapanis_tutari_reddedilir(tmp_path, tutar):
+    defter = tmp_path / "d.txt"
+    onceki = b"S acik 0.10\n"
+    defter.write_bytes(onceki)
+    butce = Butce(1, defter)
+
+    with pytest.raises(ValueError, match="harcama"):
+        butce.bitir("acik", tutar)
+    assert defter.read_bytes() == onceki
+    assert butce.ucustaki() == 1
+
+    for tur in ("E", "T"):
+        bozuk = onceki + f"{tur} acik {tutar}\n".encode()
+        defter.write_bytes(bozuk)
+        with pytest.raises(ValueError, match=f"satır 2: {tur}"):
+            butce.baslat()
+        assert defter.read_bytes() == bozuk
+
+
+@pytest.mark.parametrize("sinir", [float("nan"), float("inf"), -float("inf")])
+def test_sonlu_olmayan_sinir_reddedilir(tmp_path, sinir):
+    defter = tmp_path / "d.txt"
+    with pytest.raises(ValueError, match="sınırı"):
+        Butce(sinir, defter)
+    assert not defter.exists()
+
+
+def test_bom_okunur_taninmayan_kayit_reddedilir(tmp_path):
+    defter = tmp_path / "d.txt"
+    icerik = b"\xef\xbb\xbfS acik 0.10\n \n"
+    defter.write_bytes(icerik)
+    butce = Butce(0.10, defter)
+    assert butce.ucustaki() == 1
+    assert butce.baslat() is None
+
+    defter.write_bytes(icerik + b"X acik 0.10\n")
+    with pytest.raises(ValueError, match="satır 3:.*'X'"):
+        butce.harcanan()
+
+
+def test_yinelenen_baslangic_ve_kapanis(tmp_path):
+    defter = tmp_path / "d.txt"
+    ilk = b"S ayni 0.10\n"
+    defter.write_bytes(ilk + b"S ayni 0.20\n")
+    butce = Butce(1, defter)
+    with pytest.raises(ValueError, match="satır 2: yinelenen S"):
+        butce.ucustaki()
+
+    defter.write_bytes(ilk)
+    assert butce.bitir("ayni", None) == pytest.approx(0.10)
+    onceki = defter.read_bytes()
+    diger = Butce(1, defter)
+    assert diger.bitir("ayni", 0.20) == pytest.approx(0.10)
+    assert diger.bitir("ayni", None) == pytest.approx(0.10)
+    assert diger.iptal("ayni") == pytest.approx(0.10)
+    assert defter.read_bytes() == onceki
+    assert diger.bitir("yeni", None) == pytest.approx(0.11)
+
+
+def test_satir_sonu_eksik_deftere_ayirici_eklenir(tmp_path):
+    defter = tmp_path / "d.txt"
+    onceki = b"S acik 0.10"
+    defter.write_bytes(onceki)
+    butce = Butce(1, defter)
+    kimlik = butce.baslat()
+    assert kimlik is not None
+    assert defter.read_bytes() == onceki + f"\nS {kimlik} 0.01\n".encode()
+    assert butce.ucustaki() == 2
+
+
+def test_sifir_baslangic_tahmini_reddedilir(tmp_path):
+    defter = tmp_path / "d.txt"
+    butce = Butce(1, defter, tahmini_kosu_usd=0)
+    with pytest.raises(ValueError, match="rezerv tahmini.*pozitif"):
+        butce.baslat()
+    assert defter.read_bytes() == b""
+
+    butce = Butce(1, defter)
+    assert butce.bitir(butce.baslat(), 0.0) == 0.0
+    assert butce.ucustaki() == 0
