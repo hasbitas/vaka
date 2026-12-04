@@ -4,13 +4,14 @@ Kural: bir koşu yalnız  harcanan + uçuştaki rezervler + tahmin <= sınır  i
 koşu maliyetlerinin ortalamasıdır; gözlem yoksa tohum (`tahmini_kosu_usd`). Kontrol ve rezerv tek kilit
 altında yapılır: iki süreç aynı boşluğu kapamaz.
 
-Maliyet bildirmeyen koşunun mevcut rezervi tahmini harcama olarak yazılır. Rezerv yoksa güncel tahmin
-kullanılır. Bildirilen gerçek maliyet, rezervi aşsa da olduğu gibi yazılır.
+Maliyet bildirilmediğinde tahmini harcama yazılır; koşunun rezervi varsa bu tutar kullanılır.
+Bildirilen gerçek maliyet, rezervi aşsa da olduğu gibi yazılır.
 
 Defter satırları: `S <kimlik> <rezerv>` başlangıç, `E <kimlik> <usd>` bildirilen harcama, `T <kimlik> <usd>`
 tahminle sayılan harcama (ortalamaya girmez); ikisi de koşuyu uçuştan çıkarır.
 Kilit: Linux/macOS `fcntl.flock`, Windows `msvcrt.locking`.
 """
+import math
 import os
 import secrets
 import time
@@ -56,6 +57,11 @@ def _birak(f, fd):
         os.close(fd)
 
 
+def _rezerv_dogrula(rezerv, konum):
+    if not math.isfinite(rezerv) or rezerv < 0:
+        raise ValueError(f"{konum}: rezerv sonlu ve negatif olmayan bir sayı olmalı")
+
+
 class Butce:
     def __init__(self, sinir, defter, tahmini_kosu_usd=0.01):
         self.sinir = float(sinir)
@@ -69,15 +75,22 @@ class Butce:
     @staticmethod
     def _coz(icerik):
         harcanan, ucus, gozlem = 0.0, {}, []
-        for satir in icerik.splitlines():
-            p = satir.split()
-            if len(p) == 3 and p[0] == "S":
-                ucus[p[1]] = float(p[2])
-            elif len(p) == 3 and p[0] in ("E", "T"):
-                usd = float(p[2])
+        for satir_no, satir in enumerate(icerik.splitlines(), start=1):
+            alanlar = satir.split()
+            if not alanlar or alanlar[0] not in ("S", "E", "T"):
+                continue
+            if len(alanlar) != 3:
+                raise ValueError(f"Bütçe defteri, satır {satir_no}: {alanlar[0]} kaydı tam üç alan içermeli")
+            tur, kimlik, tutar = alanlar
+            if tur == "S":
+                rezerv = float(tutar)
+                _rezerv_dogrula(rezerv, f"Bütçe defteri, satır {satir_no}")
+                ucus[kimlik] = rezerv
+            else:
+                usd = float(tutar)
                 harcanan += usd
-                ucus.pop(p[1], None)
-                if p[0] == "E" and usd > 0:
+                ucus.pop(kimlik, None)
+                if tur == "E" and usd > 0:
                     gozlem.append(usd)
         return harcanan, ucus, gozlem
 
@@ -116,6 +129,7 @@ class Butce:
 
         def islem(h, u, g):
             rezerv = self._tahmin(g)
+            _rezerv_dogrula(rezerv, "Koşu başlangıcı")
             if h + sum(u.values()) + rezerv > self.sinir + 1e-12:
                 return None
             sonuc["id"] = kimlik
@@ -125,7 +139,7 @@ class Butce:
         return sonuc.get("id")
 
     def bitir(self, kimlik, usd):
-        """Koşu bitti: gerçek maliyeti ya da bildirilmediyse rezervi tahmini harcama olarak yaz."""
+        """Koşu bitti: bildirilen maliyeti, yoksa tahmini harcamayı yaz."""
         def islem(h, u, g):
             if usd is None:
                 rezerv = u[kimlik] if kimlik in u else self._tahmin(g)

@@ -56,6 +56,29 @@ def test_negatif_sinir_reddedilir(tmp_path):
         Butce(-1, tmp_path / "d.txt")
 
 
+@pytest.mark.parametrize("tahmin", [float("nan"), -0.1, float("inf"), -float("inf")])
+def test_gecersiz_rezerv_defteri_degistirmez(tmp_path, tahmin):
+    defter = tmp_path / "d.txt"
+    onceki = b"S onceki 0.10\n"
+    defter.write_bytes(onceki)
+    butce = Butce(1, defter, tahmini_kosu_usd=tahmin)
+
+    with pytest.raises(ValueError, match="rezerv"):
+        butce.baslat()
+
+    assert defter.read_bytes() == onceki
+
+
+@pytest.mark.parametrize("tur", ["S", "E", "T"])
+@pytest.mark.parametrize("alanlar", ["onceki", "onceki 0.10 fazla"])
+def test_yanlis_alan_sayili_defter_kaydi_reddedilir(tmp_path, tur, alanlar):
+    defter = tmp_path / "d.txt"
+    defter.write_text(f"\n  \n{tur} {alanlar}\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=f"satır 3: {tur} kaydı"):
+        Butce(1, defter).baslat()
+
+
 def test_paralel_surecler_siniri_asmaz(tmp_path):
     defter = tmp_path / "ortak.txt"
     kod = textwrap.dedent(f"""
