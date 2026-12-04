@@ -65,3 +65,16 @@ def test_ortam_izin(tmp_path):
     for kotu in ("AJAN_API_KEY", ["1AD"], [1]):
         with pytest.raises(ValueError, match="ortam_izin"):
             ayikla({"ajan": {"ortam_izin": kotu}})
+
+
+@pytest.mark.parametrize("tahmin", ["nan", "inf", "-inf", "9" * 400, "-" + "9" * 400],
+                         ids=["nan", "inf", "eksi_inf", "buyuk_pozitif", "buyuk_negatif"])
+def test_gecersiz_toml_tahmini_ayar_hatasidir(tmp_path, capsys, tahmin):
+    from vaka.cli import main
+
+    ayar = tmp_path / "ayar.toml"
+    ayar.write_text(f'[ajan]\nkomut = "ajan"\ntahmini_kosu_usd = {tahmin}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match=r"ajan\.tahmini_kosu_usd sonlu"):
+        ajan_ayari(ayar)
+    assert main(["kos", "--ayar", str(ayar), "--butce-usd", "1"]) == 1
+    assert "ayar hatası: ajan.tahmini_kosu_usd" in capsys.readouterr().err

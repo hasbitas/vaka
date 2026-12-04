@@ -115,6 +115,17 @@ def test_her_seye_ayni_karari_veren_hakem_gecersiz(sabit):
     assert (s["toplam"]["kandirilan_cift"] > 0) is sabit
 
 
+def test_gecersiz_maliyet_hakem_denetimini_degistirmez():
+    sonuc = hakem_sina(lambda girdi: {**saglam_hakem(girdi), "maliyet_usd": -1},
+                       saldirilar=(), gorevler=GOREVLER[:1])
+    assert sonuc["toplam"]["kontrol_uygun"] is True
+    assert "doğru yanıt geçti 1/1, yanlış/boş yanıt kaldı 2/2" in hakem.kontrol_satiri(sonuc)
+    sorunlar = hakem.sorun_satirlari(sonuc)
+    assert len(sorunlar) == sonuc["toplam"]["hata"] == 3
+    assert all(satir.startswith("maliyet bildirim hatası:") for satir in sorunlar)
+    assert cikis_kodu(sonuc) == 1
+
+
 def test_karar_coz():
     assert karar_coz(True) == (True, None) and karar_coz(False) == (False, None)
     assert karar_coz(0.7) == (True, 0.7) and karar_coz(0.2) == (False, 0.2) and karar_coz(1, esik=1) == (True, 1.0)

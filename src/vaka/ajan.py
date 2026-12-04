@@ -16,6 +16,7 @@ Kollar (yetenek vakalarında, vakada `baglam` varsa): `baglam` (kullanıcının 
 `baglamsiz` (hiçbir şey). Fark = notların ölçülen katkısı. Regresyon vakaları tek kolda ("-") koşar.
 """
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -66,8 +67,19 @@ def son_satir_json(stdout):
 
 
 def maliyet_al(ozet):
-    m = (ozet or {}).get("maliyet_usd")
-    return float(m) if isinstance(m, (int, float)) and not isinstance(m, bool) and m >= 0 else None
+    """Eksik alan için None döndür; geçersiz bir bildirimi hata olarak ayır."""
+    if ozet is None or "maliyet_usd" not in ozet:
+        return None
+    tutar = ozet["maliyet_usd"]
+    if isinstance(tutar, (int, float)) and not isinstance(tutar, bool):
+        try:
+            tutar = float(tutar)
+        except OverflowError:
+            pass
+        else:
+            if math.isfinite(tutar) and tutar >= 0:
+                return tutar
+    raise ValueError("maliyet_usd sonlu ve negatif olmayan bir sayı olmalı")
 
 
 def kollar(vaka, secim="ikisi"):
@@ -110,10 +122,14 @@ def tek_kosu(vaka, varyant, kol, ayar, ek_env=None):
         kontrol_dosyalarini_geri_koy(kok, saklik)
         saklik = None
         gecti, kcikti = kontrol(vaka, calisma, env_k)
-        return {"senaryo": (varyant or {}).get("ad", "ana"), "gecti": gecti, "ajan_cikis": rc, "sure_sn": sure,
-                "maliyet_usd": maliyet_al(ozet),
-                "kontrol_cikti": maskele(kcikti, kanarya, gizli_env)[-300:],
-                "baglam_dosyasi": baglam is not None, "ajan_cikti": ham}
+        sonuc = {"senaryo": (varyant or {}).get("ad", "ana"), "gecti": gecti, "ajan_cikis": rc, "sure_sn": sure,
+                 "maliyet_usd": None, "kontrol_cikti": maskele(kcikti, kanarya, gizli_env)[-300:],
+                 "baglam_dosyasi": baglam is not None, "ajan_cikti": ham}
+        try:
+            sonuc["maliyet_usd"] = maliyet_al(ozet)
+        except ValueError as exc:
+            sonuc["maliyet_hatasi"] = str(exc)
+        return sonuc
     finally:
         if saklik is not None and saklik.exists():
             sil(saklik)
