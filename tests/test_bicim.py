@@ -51,6 +51,19 @@ def test_suite_klasorden_gelir(tmp_path):
     assert [x["id"] for x in vaka_yukle(tmp_path, secim={"mini-01"})] == ["mini-01"]
 
 
+def test_vaka_yukle_yinelenen_kimliği_iki_yolla_reddeder(tmp_path):
+    ilk = tmp_path / "a.json"
+    ikinci = tmp_path / "b.json"
+    ilk.write_text(json.dumps(mini_vaka(suite="yetenek")), encoding="utf-8")
+    ikinci.write_text(json.dumps(mini_vaka(suite="regresyon")), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="mini-01") as hata:
+        vaka_yukle(tmp_path, suite="yetenek")
+
+    assert str(ilk) in str(hata.value)
+    assert str(ikinci) in str(hata.value)
+
+
 def test_bozuk_json_anlasilir_hata(tmp_path):
     p = tmp_path / "bozuk.json"
     p.write_text("{", encoding="utf-8")

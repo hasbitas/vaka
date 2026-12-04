@@ -42,9 +42,15 @@ def vaka_oku(yol):
 def vaka_yukle(dizin, secim=None, suite="hepsi"):
     """Klasördeki (alt klasörler dahil) *.json vakaları. Paket: `suite` alanı, yoksa `regresyon/` klasörü."""
     vakalar = []
+    kimlik_yollari = {}
     for p in sorted(Path(dizin).rglob("*.json")):
         v = vaka_oku(p)
-        if secim and v.get("id") not in secim:
+        vid = v.get("id")
+        if isinstance(vid, str) and vid:
+            if vid in kimlik_yollari:
+                raise ValueError(f"Yinelenen vaka kimliği {vid!r}: {kimlik_yollari[vid]} ve {p}")
+            kimlik_yollari[vid] = p
+        if secim and vid not in secim:
             continue
         if suite != "hepsi" and v["suite"] != suite:
             continue
