@@ -18,6 +18,10 @@ ORTAM_ALAN = frozenset({"kurulum", "kurulum_betik", "uzak", "env", "gorunur"})
 VARYANT_ALAN = frozenset({"ad", "aciklama", "kurulum_ek", "girdi", "referans_cozum", "negatif", "bos_gecebilir"})
 BAGLAM_ALAN = frozenset({"metin", "dosyalar"})
 ID_DESENI = re.compile(r"[a-z0-9][a-z0-9-]{1,79}")
+ID_KURALI = (
+    "id 2–80 karakter olmalı; ilk karakter küçük ASCII harf (a-z) ya da rakam (0-9), "
+    "diğerleri küçük ASCII harf, rakam ya da tire (-) olmalı"
+)
 _ENV_AD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -39,17 +43,37 @@ def vaka_oku(yol):
     return v
 
 
-def vaka_yukle(dizin, secim=None, suite="hepsi"):
-    """Klasördeki (alt klasörler dahil) *.json vakaları. Paket: `suite` alanı, yoksa `regresyon/` klasörü."""
+def vaka_yukle(dizin, secim=None, suite="hepsi", *, kimlik_hatalari=None):
+    """Alt klasörler dahil *.json vakalarını yükle; suite yoksa `regresyon/` klasöründen çıkar.
+
+    `kimlik_hatalari` verilirse kimlik hatalarında durmak yerine sözlüğe yol → (vaka, hata) kaydet.
+    """
     vakalar = []
+    ilk_vakalar = {}
     for p in sorted(Path(dizin).rglob("*.json")):
         v = vaka_oku(p)
-        if secim and v.get("id") not in secim:
+        vid = v.get("id")
+        if not isinstance(vid, str) or not ID_DESENI.fullmatch(vid):
+            hata = f"{p}: geçersiz vaka id {vid!r}; {ID_KURALI}"
+        elif vid in ilk_vakalar:
+            ilk = ilk_vakalar[vid]
+            hata = f"Yinelenen vaka kimliği {vid!r}: {ilk['_dosya']} ve {p}"
+            if kimlik_hatalari is not None:
+                kimlik_hatalari.setdefault(ilk["_dosya"], (ilk, hata))
+        else:
+            hata = None
+            ilk_vakalar[vid] = v
+        if hata:
+            if kimlik_hatalari is None:
+                raise ValueError(hata)
+            kimlik_hatalari[v["_dosya"]] = (v, hata)
+            continue
+        if secim and vid not in secim:
             continue
         if suite != "hepsi" and v["suite"] != suite:
             continue
         vakalar.append(v)
-    return vakalar
+    return [v for v in vakalar if v["_dosya"] not in kimlik_hatalari] if kimlik_hatalari else vakalar
 
 
 def eksik_alanlar(vaka):
@@ -117,7 +141,7 @@ def bicim_hatalari(vaka):
         h.append("bilinmeyen alan: " + ", ".join(ekstra))
     vid = vaka.get("id")
     if vid and (not isinstance(vid, str) or not ID_DESENI.fullmatch(vid)):
-        h.append("id küçük harf, rakam ve tire olmalı")
+        h.append(ID_KURALI)
     if vaka.get("suite") not in SUITLER:
         h.append("suite yetenek ya da regresyon olmalı")
     k = vaka.get("kontrol")
