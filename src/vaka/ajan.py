@@ -128,7 +128,7 @@ def tek_kosu(vaka, varyant, kol, ayar, ek_env=None):
         try:
             sonuc["maliyet_usd"] = maliyet_al(ozet)
         except ValueError as exc:
-            sonuc.update(gecti=False, maliyet_hatasi=str(exc))
+            sonuc["maliyet_hatasi"] = str(exc)
         return sonuc
     finally:
         if saklik is not None and saklik.exists():

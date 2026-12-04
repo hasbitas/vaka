@@ -507,7 +507,12 @@ def _denemeler(hakem, girdi, tekrar, esik, butce):
         try:
             ham = hakem(girdi)
             if isinstance(ham, dict):
-                maliyet = maliyet_al(ham)
+                try:
+                    maliyet = maliyet_al(ham)
+                except ValueError as exc:
+                    hata = str(exc)
+                    sonuc.setdefault("maliyet_hatasi", []).append(hata)
+                    sonuc["hatalar"].append(hata)
             gecti, _ = karar_coz(ham, esik)
         except Exception as exc:  # noqa: BLE001 - hakem kullanıcı kodudur; hata sonuçta raporlanır
             sonuc["hatalar"].append(maskele(f"{type(exc).__name__}: {exc}")[-300:])

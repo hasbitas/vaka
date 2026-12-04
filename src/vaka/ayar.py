@@ -15,6 +15,7 @@ Betikler ve ajan, sır adlı/sır görünümlü ortam değişkenlerini varsayıl
 
 Kodda model ya da sağlayıcı adı yoktur; hangi ajanın, hangi modelle koşacağı kullanıcının komutudur.
 """
+import math
 import os
 import re
 import sys
@@ -67,8 +68,8 @@ def ayikla(veri):
     if not isinstance(ev, bool):
         raise ValueError("ajan.kendi_ev true ya da false olmalı")  # noqa: TRY004 - yapılandırma sözleşmesi
     tahmin = a.get("tahmini_kosu_usd", 0.01)
-    if not isinstance(tahmin, (int, float)) or isinstance(tahmin, bool) or tahmin <= 0:
-        raise ValueError("ajan.tahmini_kosu_usd pozitif sayı olmalı")
+    if not isinstance(tahmin, (int, float)) or isinstance(tahmin, bool) or not math.isfinite(tahmin) or tahmin <= 0:
+        raise ValueError("ajan.tahmini_kosu_usd sonlu ve pozitif bir sayı olmalı")
     izin = a.get("ortam_izin", [])
     if not isinstance(izin, list) or not all(isinstance(x, str) and ENV_AD.fullmatch(x) for x in izin):
         raise ValueError("ajan.ortam_izin ortam değişkeni adlarından oluşan bir liste olmalı")

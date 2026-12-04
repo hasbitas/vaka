@@ -108,8 +108,6 @@ class Butce:
                 if kimlik in kapanan:
                     raise ValueError(f"{konum}: yinelenen kapanış {kimlik!r}")
                 usd = _tutar_dogrula(tutar, f"{konum}: {tur} kaydındaki harcama")
-                if tur == "T" and kimlik in ucus and usd != ucus[kimlik]:
-                    raise ValueError(f"{konum}: T tutarı açık rezervle eşleşmiyor ({kimlik!r})")
                 harcanan += usd
                 ucus.pop(kimlik, None)
                 kapanan[kimlik] = (tur, usd)

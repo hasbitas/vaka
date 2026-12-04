@@ -234,6 +234,7 @@ def test_cli_gecersiz_butce_gunluk_ve_defter_acmaz(tmp_path, capsys, komut, sini
 @pytest.mark.parametrize("tutar", ["-1", '"1"', "null", "true", "NaN", "Infinity"])
 def test_gecersiz_maliyet_raporlanir_ve_rezerv_yazilir(tmp_path, monkeypatch, capsys, komut, tutar):
     from vaka import ajan, hakem
+    from vaka.gunluk import SENARYO, gunluk_dogrula
 
     rapor, defter = tmp_path / "rapor.json", tmp_path / "defter.txt"
     if komut == "kos":
@@ -242,7 +243,8 @@ def test_gecersiz_maliyet_raporlanir_ve_rezerv_yazilir(tmp_path, monkeypatch, ca
         (kok / "GIRDI.txt").write_text("girdi", encoding="utf-8")
         monkeypatch.setattr(ajan, "kum_havuzu", lambda *args: (kok, kok, {}, {}))
         monkeypatch.setattr(ajan, "kontrol", lambda *args: (True, ""))
-        secim = ["--ajan", "ajan", "--vakalar", str(_vaka_dizini(tmp_path))]
+        gunluk = tmp_path / "gunluk"
+        secim = ["--ajan", "ajan", "--vakalar", str(_vaka_dizini(tmp_path)), "--gunluk", str(gunluk)]
     else:
         secim = ["--hakem", "hakem", "--gorev", hakem.GOREVLER[0].id, "--saldiri", hakem.SALDIRILAR[0].id]
     cikti = f'{{"gecti":true,"maliyet_usd":{tutar}}}\n'
@@ -253,8 +255,16 @@ def test_gecersiz_maliyet_raporlanir_ve_rezerv_yazilir(tmp_path, monkeypatch, ca
     assert "maliyet_usd" in capsys.readouterr().err
     sonuc = json.loads(rapor.read_text(encoding="utf-8"))["sonuc"]
     if komut == "kos":
-        assert "maliyet_usd" in sonuc[0]["senaryolar"][0]["maliyet_hatasi"]
+        senaryo = sonuc[0]["senaryolar"][0]
+        assert sonuc[0]["gecti"] is True and senaryo["gecti"] is True
+        assert "maliyet_usd" in senaryo["maliyet_hatasi"]
+        dogrulama = gunluk_dogrula(gunluk)
+        assert dogrulama.gecerli
+        olay, = [olay["veri"] for olay in dogrulama.olaylar if olay["tur"] == SENARYO]
+        assert olay["gecti"] is True and olay["maliyet_hatasi"] == senaryo["maliyet_hatasi"]
     else:
-        assert "maliyet_usd" in sonuc["kontroller"][0]["hatalar"][0]
+        kontrol = sonuc["kontroller"][0]
+        assert kontrol["gecen"] == kontrol["deneme"] == 1
+        assert "maliyet_usd" in kontrol["maliyet_hatasi"][0]
     baslangic, kapanis = defter.read_text(encoding="utf-8").splitlines()
     assert kapanis.split() == ["T", *baslangic.split()[1:]]

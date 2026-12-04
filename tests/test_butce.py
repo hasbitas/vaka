@@ -195,15 +195,13 @@ def test_sifir_baslangic_tahmini_reddedilir(tmp_path):
     assert butce.ucustaki() == 0
 
 
-def test_tahmini_kapanis_acik_rezerve_esit_olmali(tmp_path):
+def test_eski_defter_acilis_rezervinden_farkli_tahmini_kapanisi_okur(tmp_path):
     defter = tmp_path / "d.txt"
-    defter.write_bytes(b"S acik 0.10\nT acik 0\n")
-    butce = Butce(1, defter)
-    with pytest.raises(ValueError, match="satır 2: T tutarı açık rezervle eşleşmiyor"):
-        butce.harcanan()
-    defter.write_bytes(b"S acik 0.10\nE acik 0\n")
-    assert butce.harcanan() == 0.0
+    defter.write_bytes(b"S a 0.10\nS b 0.10\nE a 0.06\nT b 0.06\n")
+    butce = Butce(0.18, defter)
+    assert butce.harcanan() == pytest.approx(0.12)
     assert butce.ucustaki() == 0
+    assert butce.baslat() is not None
 
 
 @pytest.mark.parametrize("son_tur", ["E", "T"])
